@@ -89,7 +89,9 @@ static public class Core
         Trace.WriteLine($"Version: {platform.GetVersion()}");
 
         sw.Restart();
-        device = platform.GetDevicesOfType(DeviceType.Gpu).First();
+        device = platform.GetDevicesOfType(DeviceType.Gpu).FirstOrDefault(
+            platform.GetDevicesOfType(DeviceType.Cpu).First()
+        );
         Trace.WriteLine($"List devices: {sw.ElapsedMilliseconds}ms");
         Console.WriteLine($"Device: {device.GetName()}");
         Trace.WriteLine($"Device: {device.GetName()}");

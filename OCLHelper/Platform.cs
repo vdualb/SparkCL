@@ -31,6 +31,11 @@ public class Platform
     {
         uint n = 0;
         var err = (ErrorCodes)OCL.GetDeviceIDs(Handle, type, 0, null, &n);
+        if (err == ErrorCodes.DeviceNotFound)
+        {
+            // that's ok actually
+            return [];
+        }
         if (err != ErrorCodes.Success)
         {
             throw new Exception(AppendErrCode("Couldn't get devices ID, code: ", err));
