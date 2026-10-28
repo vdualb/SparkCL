@@ -75,7 +75,7 @@ public class Kernel : IDisposable
     /// Blocking - Поставить ядро в очередь на выполнение и подождать его
     /// waitList - Список событий, которые должны быть выполнены перед выполнением ядра.
     public Event Execute(
-        bool blocking = true
+        bool blocking = false
     )
     {
         Trace.Indent();
@@ -97,7 +97,9 @@ public class Kernel : IDisposable
         );
 
         var ev = new Event();
+#if CU_COLLECT_TIME
         ev.Record0();
+#endif
         var res = DriverAPINativeMethods.Launch.cuLaunchKernel(
             Inner,
             (uint)gridDim[0], (uint)gridDim[1], (uint)gridDim[2],
@@ -109,8 +111,9 @@ public class Kernel : IDisposable
         {
             throw new Exception($"Couldn't launch a kernel, code: {res}");
         }
+#if CU_COLLECT_TIME
         ev.Record1();
-
+#endif
         for (int j = 0; j < num; j++)
         {
             array2[j].Free();

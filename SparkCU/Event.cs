@@ -38,13 +38,13 @@ public class Event : IDisposable
     internal Event()
     {
         _event0 = new();
-        var res = DriverAPINativeMethods.Events.cuEventCreate(ref _event0, CUEventFlags.BlockingSync);
+        var res = DriverAPINativeMethods.Events.cuEventCreate(ref _event0, CUEventFlags.Default);
         if (res != CUResult.Success)
         {
             throw new Exception($"Couldn't create an event, code: {res}");
         }
         _event1 = new();
-        res = DriverAPINativeMethods.Events.cuEventCreate(ref _event1, CUEventFlags.BlockingSync);
+        res = DriverAPINativeMethods.Events.cuEventCreate(ref _event1, CUEventFlags.Default);
         if (res != CUResult.Success)
         {
             throw new Exception($"Couldn't create an event, code: {res}");

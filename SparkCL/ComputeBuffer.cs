@@ -283,7 +283,7 @@ where T: unmanaged, INumber<T>
     // [Pure]
     public Event CopyDeviceTo(
         ComputeBuffer<T> destination,
-        bool blocking = true,
+        bool blocking = false,
         Event[]? waitList = null
     ) {
         if (!_bufferFlags.HasFlag(BufferFlags.OnDevice) || !destination._bufferFlags.HasFlag(BufferFlags.OnDevice))

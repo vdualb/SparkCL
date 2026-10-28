@@ -235,28 +235,29 @@ where T: unmanaged, INumber<T>
         Span<T> destination
     ) {
         var ev = new Event();
+#if CU_COLLECT_TIME
         ev.Record0();
+#endif
         fixed (T* ptr = destination)
         {
-            var err = DriverAPINativeMethods.AsynchronousMemcpy_v2.cuMemcpyDtoHAsync_v2(
+            var err = DriverAPINativeMethods.SynchronousMemcpy_v2.cuMemcpyDtoH_v2(
                 (IntPtr)ptr, _deviceBuffer,
-                Length * sizeof(T),
-                CUstream.NullStream
+                Length * sizeof(T)
             );
             if (err != CUResult.Success)
             {
                 throw new Exception($"Couldn't create a buffer, code: {err}");
             }
         }
-        ev.Record1();
 #if CU_COLLECT_TIME
+        ev.Record1();
         Core.IOEvents.Add(ev);
 #endif
         return ev;
     }
 
     public Event? ToDevice(
-        bool blocking = true,
+        bool blocking = false,
         Event[]? waitList = null
     ) {
         if (!_bufferFlags.HasFlag(BufferFlags.OnHostAndDevice))
@@ -268,7 +269,12 @@ where T: unmanaged, INumber<T>
         ev.Record0();
         fixed(T* ptr = _hostBuffer)
         {
-            var err = DriverAPINativeMethods.AsynchronousMemcpy_v2.cuMemcpyHtoDAsync_v2(_deviceBuffer, (IntPtr)ptr, Length * sizeof(T), CUstream.NullStream);
+            var err = DriverAPINativeMethods.AsynchronousMemcpy_v2.cuMemcpyHtoDAsync_v2(
+                _deviceBuffer,
+                (IntPtr)ptr,
+                Length * sizeof(T),
+                CUstream.NullStream
+            );
             if (err != CUResult.Success)
             {
                 throw new Exception($"Couldn't copy buffer, code: {err}");
@@ -352,7 +358,7 @@ where T: unmanaged, INumber<T>
     
     public Event CopyDeviceTo(
         ComputeBuffer<T> destination,
-        bool blocking = true,
+        bool blocking = false,
         Event[]? waitList = null
     ) {
         if (!_bufferFlags.HasFlag(BufferFlags.OnDevice) || !destination._bufferFlags.HasFlag(BufferFlags.OnDevice))

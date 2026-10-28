@@ -65,7 +65,7 @@ public class Kernel : IDisposable
     /// Blocking - Поставить ядро в очередь на выполнение и подождать его
     /// waitList - Список событий, которые должны быть выполнены перед выполнением ядра.
     public Event Execute(
-        bool blocking = true,
+        bool blocking = false,
         Event[]? waitList = null
     )
     {
