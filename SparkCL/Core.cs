@@ -63,7 +63,7 @@ static public class Core
     static public List<SparkCL.Event> IOEvents { get; private set; } = new(32);
     static public List<SparkCL.Event> KernEvents { get; private set; } = new(32);
 #endif
-    static public void Init()
+    static public bool Init()
     {
         Trace.Indent();
         var sw = Stopwatch.StartNew();
@@ -88,10 +88,24 @@ static public class Core
         Console.WriteLine($"Version: {platform.GetVersion()}");
         Trace.WriteLine($"Version: {platform.GetVersion()}");
 
-        sw.Restart();
-        device = platform.GetDevicesOfType(DeviceType.Gpu).FirstOrDefault(
-            platform.GetDevicesOfType(DeviceType.Cpu).First()
-        );
+        var candidates = platform.GetDevicesOfType(DeviceType.Gpu);
+        if (candidates.Length > 0)
+        {
+            device = candidates.First();
+        } else {
+            candidates = platform.GetDevicesOfType(DeviceType.Cpu);
+            if (candidates.Length > 0)
+            {
+                device = candidates.First();
+                Console.WriteLine("Attention: using CPU as an OpenCL device!");
+                Trace.WriteLine("Attention: using CPU as an OpenCL device!");
+            } else {
+                Console.WriteLine("Attention: couldn't find an OpenCL device.");
+                Trace.WriteLine("Attention: couldn't find an OpenCL device.");
+                Trace.Unindent();
+                return false;
+            }
+        }
         Trace.WriteLine($"List devices: {sw.ElapsedMilliseconds}ms");
         Console.WriteLine($"Device: {device.GetName()}");
         Trace.WriteLine($"Device: {device.GetName()}");
@@ -118,6 +132,8 @@ static public class Core
         Console.WriteLine("OpenCL initialized");
 
         Trace.Unindent();
+
+        return true;
     }
 
     static public void Deinit()
