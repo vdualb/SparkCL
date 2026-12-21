@@ -1,17 +1,11 @@
 ﻿using ManagedCuda;
 using ManagedCuda.BasicTypes;
-using Silk.NET.OpenCL;
-using System;
-using System.Collections.Generic;
+using SparkCompute;
 using System.Diagnostics;
-using System.Linq;
-using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace SparkCU;
 
-public class Event : IDisposable
+public class Event : IEvent
 {
     private CUevent _event0;
     private CUevent _event1;
@@ -72,6 +66,10 @@ public class Event : IDisposable
 
     public void Wait()
     {
+        // FIXME: as of now, events aren't recorded. we shouldn't synchronize on not
+        // recorded event
+        throw new NotImplementedException();
+        
         var res = DriverAPINativeMethods.Events.cuEventSynchronize(_event1);
 
         if (res != CUResult.Success)

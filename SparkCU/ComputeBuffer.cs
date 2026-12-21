@@ -1,20 +1,12 @@
 using ManagedCuda;
 using ManagedCuda.BasicTypes;
+using SparkCompute;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace SparkCU;
-
-[Flags]
-public enum BufferFlags
-{
-    OnHost          = 1,
-    OnDevice        = 1<<1,
-    OnHostAndDevice = OnHost | OnDevice,
-    // DeviceInternal = 1<<2,
-}
 
 [Flags]
 public enum MemFlags : ulong
@@ -29,7 +21,7 @@ public enum MapFlags
     Read
 }
 
-public unsafe class ComputeBuffer<T> : IDisposable
+public unsafe class ComputeBuffer<T> : IComputeBuffer<T>
 where T: unmanaged, INumber<T>
 {
     private bool disposedValue;
@@ -216,6 +208,9 @@ where T: unmanaged, INumber<T>
     }
     */
 
+    IEvent IComputeBuffer<T>.HostReadTo(Span<T> destination)
+        => HostReadTo(destination);
+
     public Event HostReadTo(
         Span<T> destination
     ) {
@@ -231,6 +226,9 @@ where T: unmanaged, INumber<T>
         return ev;
     }
     
+    IEvent IComputeBuffer<T>.DeviceReadTo(Span<T> destination)
+        => DeviceReadTo(destination);
+
     public Event DeviceReadTo(
         Span<T> destination
     ) {
@@ -255,6 +253,9 @@ where T: unmanaged, INumber<T>
 #endif
         return ev;
     }
+
+    IEvent? IComputeBuffer<T>.ToDevice(bool blocking)
+        => ToDevice(blocking);
 
     public Event? ToDevice(
         bool blocking = false,
@@ -293,6 +294,9 @@ where T: unmanaged, INumber<T>
         return ev;
     }
     
+    IEvent? IComputeBuffer<T>.ToHost(bool blocking)
+        => ToHost(blocking);
+
     public Event? ToHost(
         bool blocking = true,
         Event[]? waitList = null
@@ -328,6 +332,17 @@ where T: unmanaged, INumber<T>
         return ev;
     }
     
+    IEvent IComputeBuffer<T>.CopyHostTo(
+        IComputeBuffer<T> destination,
+        bool blocking
+    ) {
+        if (destination is not ComputeBuffer<T> dest)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(destination));
+
+        return CopyHostTo(dest, blocking);
+    }
+
     public Event CopyHostTo(
         ComputeBuffer<T> destination,
         bool blocking = true,
@@ -356,6 +371,17 @@ where T: unmanaged, INumber<T>
         return ev;
     }
     
+    IEvent IComputeBuffer<T>.CopyDeviceTo(
+        IComputeBuffer<T> destination,
+        bool blocking
+    ) {
+        if (destination is not ComputeBuffer<T> dest)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(destination));
+
+        return CopyDeviceTo(dest, blocking);
+    }
+
     public Event CopyDeviceTo(
         ComputeBuffer<T> destination,
         bool blocking = false,

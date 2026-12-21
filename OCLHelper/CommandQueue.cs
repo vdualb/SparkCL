@@ -61,6 +61,10 @@ public class CommandQueue : IDisposable
         return evs?.Select((ev, i) => ev.Handle).ToArray();
     }
 
+    // FIXME: here and further. enqueue calls allocate clEvent,
+    // whether user wants that or not. Make output event optional
+    // Look at what cloo does. They pass an array of events to 
+    // wait on and attach resulting event to that array
     public unsafe void EnqueueNDRangeKernel(
         Kernel kernel,
         nuint[] offset,

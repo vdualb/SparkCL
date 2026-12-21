@@ -57,7 +57,7 @@ public class ArgInfo
 }
 */
 
-public class Kernel : IDisposable
+public class Kernel : IKernel
 {
     private bool disposedValue;
 
@@ -72,6 +72,9 @@ public class Kernel : IDisposable
     // размера блока, что избегает проблем с возможным заданием работы, которую 
     // нельзя поровну поделить между блоками (группами, в терминах OpenCL). Может
     // использовать такой же способ и для OpenCL?
+    IEvent IKernel.Execute(bool blocking)
+        => Execute(blocking);
+
     /// Blocking - Поставить ядро в очередь на выполнение и подождать его
     /// waitList - Список событий, которые должны быть выполнены перед выполнением ядра.
     public Event Execute(
@@ -154,6 +157,16 @@ public class Kernel : IDisposable
         Args[idx] = arg;
     }
 
+    void IKernel.SetArg<T>(
+        uint idx, IComputeBuffer<T> memory
+    ) {
+        if (memory is not ComputeBuffer<T> mem)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(memory));
+
+        SetArg(idx, mem);
+    }
+        
     public void SetArg<T>(
         uint idx,
         ComputeBuffer<T> mem)

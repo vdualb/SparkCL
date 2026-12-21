@@ -3,17 +3,9 @@ using OCLHelper;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Diagnostics.Contracts;
+using SparkCompute;
 
 namespace SparkCL;
-
-[Flags]
-public enum BufferFlags
-{
-    OnHost          = 1,
-    OnDevice        = 1<<1,
-    OnHostAndDevice = OnHost | OnDevice,
-    // DeviceInternal = 1<<2,
-}
 
 public enum MapFlags
 {
@@ -33,7 +25,7 @@ static class MapFlagsImpl
     }
 }
 
-public unsafe class ComputeBuffer<T> : IDisposable
+public unsafe class ComputeBuffer<T> : IDisposable, IComputeBuffer<T>
 where T: unmanaged, INumber<T>
 {
     private bool disposedValue;
@@ -42,12 +34,14 @@ where T: unmanaged, INumber<T>
     internal Buffer<T>? _deviceBuffer;
     public int Length { get; }
     private BufferFlags _bufferFlags;
+    Context _context;
+    CommandQueue _queue;
 
     public Dictionary<int, T> FiveFirst { get {
         var len = Math.Min(5, Length);
         var res = new T[len];
         var red = new Dictionary<int, T>(len);
-        Core.queue!.EnqueueReadBuffer(_deviceBuffer!, true, 0, res, out _);
+        _queue.EnqueueReadBuffer(_deviceBuffer!, true, 0, res, out _);
 
         for (int i = 0; i < len; i++)
         {
@@ -61,7 +55,7 @@ where T: unmanaged, INumber<T>
         var len = Math.Min(5, Length);
         var res = new T[len];
         var red = new Dictionary<int, T>(len);
-        Core.queue!.EnqueueReadBuffer(_deviceBuffer!, true, (uint)(Length - len), res, out _);
+        _queue.EnqueueReadBuffer(_deviceBuffer!, true, (uint)(Length - len), res, out _);
 
         for (int i = 0; i < len; i++)
         {
@@ -71,6 +65,40 @@ where T: unmanaged, INumber<T>
         return red;
     }}
 
+    internal ComputeBuffer(
+        OpenCLHandle handle,
+        ReadOnlySpan<T> in_array, BufferFlags bufferFlags, MemFlags flags = MemFlags.ReadWrite
+    ) {
+        _queue = handle._queue;
+        _context = handle._context;
+        
+        if (flags.HasFlag(MemFlags.AllocHostPtr))
+        {
+            throw new Exception("AllocHostPtr flag is not supported");
+        }
+
+        _bufferFlags = bufferFlags;
+        Length = in_array.Length;
+        
+        if (handle._device.IsHostUnifiedMemory)
+        {
+            _hostBuffer = Buffer<T>.NewCopy(_context, flags | MemFlags.AllocHostPtr, in_array);
+            _deviceBuffer = _hostBuffer;
+        }
+        else 
+        {
+            if (bufferFlags.HasFlag(BufferFlags.OnHost))
+            {
+                _hostBuffer = Buffer<T>.NewCopy(_context, flags | MemFlags.AllocHostPtr, in_array);
+            }
+            
+            if (bufferFlags.HasFlag(BufferFlags.OnDevice))
+            {
+                _deviceBuffer = Buffer<T>.NewCopy(_context, flags, in_array);
+            }
+        }
+    }
+    
     public ComputeBuffer(ReadOnlySpan<T> in_array, BufferFlags bufferFlags, MemFlags flags = MemFlags.ReadWrite)
     {
         if (flags.HasFlag(MemFlags.AllocHostPtr))
@@ -80,6 +108,8 @@ where T: unmanaged, INumber<T>
 
         _bufferFlags = bufferFlags;
         Length = in_array.Length;
+        _context = Core.context!;
+        _queue = Core.queue!;
         
         if (Core.device!.IsHostUnifiedMemory)
         {
@@ -99,6 +129,40 @@ where T: unmanaged, INumber<T>
             }
         }
     }
+
+    internal ComputeBuffer(
+        OpenCLHandle handle,
+        int length, BufferFlags bufferFlags, MemFlags flags = MemFlags.ReadWrite
+    ) {
+        _queue = handle._queue;
+        _context = handle._context;
+
+        if (flags.HasFlag(MemFlags.AllocHostPtr))
+        {
+            throw new Exception("AllocHostPtr flag is not supported");
+        }
+        
+        Length = length;
+        _bufferFlags = bufferFlags;
+        
+        if (handle._device!.IsHostUnifiedMemory)
+        {
+            _hostBuffer = Buffer<T>.NewAllocHost(_context, flags, (nuint)length);
+            _deviceBuffer = _hostBuffer;
+        }
+        else 
+        {
+            if (bufferFlags.HasFlag(BufferFlags.OnHost))
+            {
+                _hostBuffer = Buffer<T>.NewAllocHost(_context, flags, (nuint)length);
+            }
+            
+            if (bufferFlags.HasFlag(BufferFlags.OnDevice))
+            {
+                _deviceBuffer = new Buffer<T>(_context, flags, (nuint)length);
+            }
+        }
+    }
     
     public ComputeBuffer(int length, BufferFlags bufferFlags, MemFlags flags = MemFlags.ReadWrite)
     {
@@ -109,6 +173,8 @@ where T: unmanaged, INumber<T>
         
         Length = length;
         _bufferFlags = bufferFlags;
+        _context = Core.context!;
+        _queue = Core.queue!;
         
         if (Core.device!.IsHostUnifiedMemory)
         {
@@ -132,7 +198,7 @@ where T: unmanaged, INumber<T>
 
     internal void UnmapAccessor(IReadOnlyMemAccessor<T> accessor)
     {
-        Core.queue!.EnqueueUnmapMemObject(_hostBuffer!, accessor._ptr, out var ev);
+        _queue.EnqueueUnmapMemObject(_hostBuffer!, accessor._ptr, out var ev);
 #if COLLECT_TIME
         Core.IOEvents.Add(new Event(ev));
 #endif
@@ -153,7 +219,7 @@ where T: unmanaged, INumber<T>
         MapFlags flags,
         bool blocking = true
     ) {
-        var res = Core.queue!.EnqueueMapBuffer(_hostBuffer!, blocking, flags.ToNative(), 0, (nuint)Length, out var ev);
+        var res = _queue.EnqueueMapBuffer(_hostBuffer!, blocking, flags.ToNative(), 0, (nuint)Length, out var ev);
 #if COLLECT_TIME
         Core.IOEvents.Add(new Event(ev));
 #endif
@@ -164,11 +230,14 @@ where T: unmanaged, INumber<T>
         return res;
     }
 
+    IEvent IComputeBuffer<T>.HostReadTo(Span<T> destination)
+        => HostReadTo(destination);
+
     public Event HostReadTo(
         Span<T> destination,
         bool blocking = true
     ) {
-        Core.queue!.EnqueueReadBuffer(
+        _queue.EnqueueReadBuffer(
             _hostBuffer!, blocking, 0, destination, out var ev, null);
         var evcl = new Event(ev);
 #if COLLECT_TIME
@@ -177,16 +246,22 @@ where T: unmanaged, INumber<T>
         return evcl;
     }
     
+    IEvent IComputeBuffer<T>.DeviceReadTo(Span<T> destination)
+        => DeviceReadTo(destination);
+
     public Event DeviceReadTo(
         Span<T> destination
     ) {
-        Core.queue!.EnqueueReadBuffer(_deviceBuffer!, true, 0, destination, out var ev, null);
+        _queue.EnqueueReadBuffer(_deviceBuffer!, true, 0, destination, out var ev, null);
         var evcl = new Event(ev);
 #if COLLECT_TIME
         Core.IOEvents.Add(evcl);
 #endif
         return evcl;
     }
+
+    IEvent? IComputeBuffer<T>.ToDevice(bool blocking)
+        => ToDevice(blocking);
 
     public Event? ToDevice(
         bool blocking = true,
@@ -200,7 +275,7 @@ where T: unmanaged, INumber<T>
         if (_hostBuffer != _deviceBuffer)
         {
             var waitList_ = waitList?.Select(val => val.inner).ToArray();
-            Core.queue!.EnqueueCopyBuffer(_hostBuffer!, _deviceBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
+            _queue.EnqueueCopyBuffer(_hostBuffer!, _deviceBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
             var evcl = new Event(ev);
 
 #if COLLECT_TIME
@@ -220,6 +295,9 @@ where T: unmanaged, INumber<T>
 
     }
     
+    IEvent? IComputeBuffer<T>.ToHost(bool blocking)
+        => ToHost(blocking);
+
     public Event? ToHost(
         bool blocking = true,
         Event[]? waitList = null
@@ -233,7 +311,7 @@ where T: unmanaged, INumber<T>
         {
 
             var waitList_ = waitList?.Select(val => val.inner).ToArray();
-            Core.queue!.EnqueueCopyBuffer(_deviceBuffer!, _hostBuffer!, 0, 0, (nuint)Length, out var ev, waitList_);
+            _queue.EnqueueCopyBuffer(_deviceBuffer!, _hostBuffer!, 0, 0, (nuint)Length, out var ev, waitList_);
             var evcl = new Event(ev);
 
 #if COLLECT_TIME
@@ -252,6 +330,17 @@ where T: unmanaged, INumber<T>
         }
     }
     
+    IEvent IComputeBuffer<T>.CopyHostTo(
+        IComputeBuffer<T> destination,
+        bool blocking
+    ) {
+        if (destination is not ComputeBuffer<T> dest)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(destination));
+
+        return CopyHostTo(dest, blocking);
+    }
+
     public Event CopyHostTo(
         ComputeBuffer<T> destination,
         bool blocking = true,
@@ -267,7 +356,7 @@ where T: unmanaged, INumber<T>
         }
         
         var waitList_ = waitList?.Select(val => val.inner).ToArray();
-        Core.queue!.EnqueueCopyBuffer(_hostBuffer!, destination._hostBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
+        _queue.EnqueueCopyBuffer(_hostBuffer!, destination._hostBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
         var evcl = new Event(ev);
 
 #if COLLECT_TIME
@@ -278,6 +367,17 @@ where T: unmanaged, INumber<T>
             evcl.Wait();
         }
         return evcl;
+    }
+
+    IEvent IComputeBuffer<T>.CopyDeviceTo(
+        IComputeBuffer<T> destination,
+        bool blocking
+    ) {
+        if (destination is not ComputeBuffer<T> dest)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(destination));
+    
+        return CopyDeviceTo(dest, blocking);
     }
     
     // [Pure]
@@ -296,7 +396,7 @@ where T: unmanaged, INumber<T>
         }
 
         var waitList_ = waitList?.Select(val => val.inner).ToArray();
-        Core.queue!.EnqueueCopyBuffer(_deviceBuffer!, destination._deviceBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
+        _queue.EnqueueCopyBuffer(_deviceBuffer!, destination._deviceBuffer!, 0, 0, (nuint) Length, out var ev, waitList_);
         var evcl = new Event(ev);
 
 #if COLLECT_TIME

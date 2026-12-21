@@ -6,7 +6,7 @@ using SparkCompute;
 
 namespace SparkCU;
 
-public class ComputeProgram : IDisposable
+public class ComputeProgram : IComputeProgram
 {
     private bool disposedValue;
     
@@ -132,6 +132,9 @@ public class ComputeProgram : IDisposable
     //    return program.GetBinaries();
     //}
 
+    IKernel IComputeProgram.GetKernel(string kernelName, NDRange globalWork, NDRange localWork)
+        => GetKernel(kernelName, globalWork, localWork);
+
     public SparkCU.Kernel GetKernel(string kernelName, NDRange globalWork, NDRange localWork)
     {
         CUfunction func = new();
@@ -144,11 +147,12 @@ public class ComputeProgram : IDisposable
 
         return new Kernel(func, globalWork, localWork);
     }
-    
-    //public byte[][] GetBinaries()
-    //{
-    //    return program.GetBinaries();
-    //}
+
+    // FIXME: dump ptx
+    public byte[][] GetBinaries()
+    {
+        throw new NotSupportedException("CUDA backend cannot dump module binaries");
+    }
     
     protected virtual void Dispose(bool disposing)
     {

@@ -1,4 +1,5 @@
 using Silk.NET.OpenCL;
+using OCLHelper;
 using System.Diagnostics;
 using System.Numerics;
 
@@ -53,14 +54,17 @@ public class ArgInfo
     }
 }
 
-public class Kernel : IDisposable
+public class Kernel : IKernel
 {
     private bool disposedValue;
     
     OCLHelper.Kernel Inner;
+    CommandQueue _queue;
     public NDRange GlobalWork { get; set; }
     public NDRange LocalWork { get; set; }
-    uint lastPushed = 0;
+
+    IEvent IKernel.Execute(bool blocking)
+        => Execute(blocking);
 
     /// Blocking - Поставить ядро в очередь на выполнение и подождать его
     /// waitList - Список событий, которые должны быть выполнены перед выполнением ядра.
@@ -72,7 +76,7 @@ public class Kernel : IDisposable
         Trace.Indent();
         var sw = Stopwatch.StartNew();
         var waitList_ = waitList?.Select(val => val.inner).ToArray();
-        Core.queue!.EnqueueNDRangeKernel(Inner, [], GlobalWork.Sizes, LocalWork.Sizes, out var ev, waitList_);
+        _queue.EnqueueNDRangeKernel(Inner, [], GlobalWork.Sizes, LocalWork.Sizes, out var ev, waitList_);
         var evcl = new Event(ev);
         // Trace.WriteLine($"Enqueue: {sw.ElapsedMilliseconds}");
 #if COLLECT_TIME
@@ -88,27 +92,10 @@ public class Kernel : IDisposable
         return evcl;
     }
 
-    public uint PushArg<T>(
-        SparkCL.ComputeBuffer<T> mem)
-    where T: unmanaged, INumber<T>
-    {
-        SetArg(lastPushed, mem);
-        lastPushed++;
-        return lastPushed;
-    }
-
-    public uint PushArg<T>(
-        T arg)
-    where T: unmanaged, INumber<T>
-    {
-        SetArg(lastPushed, arg);
-        lastPushed++;
-        return lastPushed;
-    }
-
     public void SetArg<T>(
         uint idx,
-        T arg)
+        T arg
+    )
     where T: unmanaged, INumber<T>
     {
         var info = GetArgInfo(idx);
@@ -120,9 +107,19 @@ public class Kernel : IDisposable
         Inner.SetArg(idx, arg);
     }
 
+    void IKernel.SetArg<T>(
+        uint idx, IComputeBuffer<T> memory
+    ) {
+        if (memory is not ComputeBuffer<T> mem)
+            throw new ArgumentException(
+                "Buffer must be from the same backend", nameof(memory));
+
+        SetArg(idx, mem);
+    }
+        
     public void SetArg<T>(
         uint idx,
-        SparkCL.ComputeBuffer<T> mem)
+        ComputeBuffer<T> mem)
     where T: unmanaged, INumber<T>
     {
         var info = GetArgInfo(idx);
@@ -155,9 +152,10 @@ public class Kernel : IDisposable
         return new ArgInfo(name, qual);
     }
 
-    internal Kernel(OCLHelper.Kernel kernel, NDRange globalWork, NDRange localWork)
+    internal Kernel(OCLHelper.Kernel kernel, CommandQueue queue, NDRange globalWork, NDRange localWork)
     {
         Inner = kernel;
+        _queue = queue;
         GlobalWork = globalWork;
         LocalWork = localWork;
     }

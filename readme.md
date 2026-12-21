@@ -2,7 +2,7 @@
 1. Download this repository into your project directory. 
 You will probably prefer to add it as git submodule.
 
-`git submodule add https://github.com:RocketRide9/SparkCL.git`\
+`git submodule add https://github.com:vdualb/SparkCL.git`\
 or\
 `git submodule add ../SparkCL.git`
 
