@@ -9,17 +9,19 @@ namespace SparkCU;
 public class ComputeProgram : IComputeProgram
 {
     private bool disposedValue;
-    
+
     CUmodule program;
+    readonly byte[] source;
 
-    //public ComputeProgram(string fileName)
-    //{
-    //    program = Program.FromFilename(Core.context!, Core.clDevice!, fileName);
-    //}
-
-    ComputeProgram(CUmodule _program)
+    ComputeProgram(byte[] _ptx_or_cubin)
     {
-        program = _program;
+        source = _ptx_or_cubin;
+        var res = cuModuleLoadData(ref program, _ptx_or_cubin);
+
+        if (res != CUResult.Success)
+        {
+            throw new Exception($"Couldn't create CUModule from .cu source, code: {res}");
+        }
     }
 
     public static ComputeProgram FromChoice(ProgramSource src)
@@ -49,18 +51,8 @@ public class ComputeProgram : IComputeProgram
         }
         log = rtc.GetLogAsString();
         Console.WriteLine($"Compile log: " + (log.Length > 0 ? log : "<empty>"));
-
-        byte[] bin = rtc.GetPTX();
-
-        CUmodule hcuModule = new();
-        var res = cuModuleLoadData(ref hcuModule, bin);
-
-        if (res != CUResult.Success)
-        {
-            throw new Exception($"Couldn't create CUModule from .cu source, code: {res}");
-        }
-
-        return new ComputeProgram(hcuModule);
+        
+        return new ComputeProgram(rtc.GetPTX());
     }
 
     static ComputeProgram FromCudaSource(string fileName, string prependSource = "")
@@ -77,7 +69,14 @@ public class ComputeProgram : IComputeProgram
     /// <returns></returns>
     public static ComputeProgram FromFilename(string fileName, string prependSource = "")
     {
-        var contents = prependSource + File.ReadAllText("opencl_to_cuda.h") + File.ReadAllText(fileName);
+        var main_content = File.ReadAllText(fileName);
+
+        var has_non_ascii = System.Text.Encoding.UTF8.GetByteCount(main_content) != main_content.Length;
+        if (has_non_ascii) {
+            Console.WriteLine($"WARNING: '{fileName}' contains non ascii symbols, which can cause unexpected errors on old NVRTC versions");
+        }
+        
+        var contents = prependSource + File.ReadAllText("opencl_to_cuda.h") + main_content;
         var rtc = new CudaRuntimeCompiler(contents, fileName);
         try
         {
@@ -93,10 +92,10 @@ public class ComputeProgram : IComputeProgram
 
         byte[] bin = rtc.GetPTX();
 
+        /*
         var file_ptx = $"{fileName}.ptx";
         var file_cubin = $"{fileName}.cubin";
 
-        /*
         if (File.Exists(file_cubin))
         {
             Console.WriteLine($"Using local cubin");
@@ -113,24 +112,13 @@ public class ComputeProgram : IComputeProgram
         }
         */
 
-        CUmodule hcuModule = new();
-        var res = cuModuleLoadData(ref hcuModule, bin);
-
-        if (res != CUResult.Success)
-        {
-            throw new Exception($"Couldn't create CUModule from filename `{fileName}`, code: {res}");
-        }
-
-        return new ComputeProgram(hcuModule);
+        return new ComputeProgram(bin);
     }
 
-    // TODO: cuda doesn't seem to provide API to dump ptx code.
-    // but future unified compute interface probably doesn't require it anyway
-    //public byte[][] GetBinaries()
-    //{
-    //    cumodule
-    //    return program.GetBinaries();
-    //}
+    public byte[][] GetBinaries()
+    {
+       return [source];
+    }
 
     IKernel IComputeProgram.GetKernel(string kernelName, NDRange globalWork, NDRange localWork)
         => GetKernel(kernelName, globalWork, localWork);
@@ -146,12 +134,6 @@ public class ComputeProgram : IComputeProgram
         }
 
         return new Kernel(func, globalWork, localWork);
-    }
-
-    // FIXME: dump ptx
-    public byte[][] GetBinaries()
-    {
-        throw new NotSupportedException("CUDA backend cannot dump module binaries");
     }
     
     protected virtual void Dispose(bool disposing)
