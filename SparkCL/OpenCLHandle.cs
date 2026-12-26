@@ -15,6 +15,7 @@ public class OpenCLHandle : IComputeHandle
     internal Device _device;
 
     public string DeviceName { get; }
+    public string Name => "OpenCL";
     public nuint Preferred1D { get; } = Core.Prefered1D;
 
     private OpenCLHandle(Context context, CommandQueue queue, Device device)

@@ -12,6 +12,7 @@ public class CudaHandle : IComputeHandle
     internal PrimaryContext _context;
 
     public string DeviceName { get; }
+    public string Name => "CUDA";
     public nuint Preferred1D { get; } = 32;
 
     private CudaHandle(PrimaryContext context)

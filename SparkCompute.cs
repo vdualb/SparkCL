@@ -186,6 +186,7 @@ namespace SparkCompute
         /// <summary>Whether the backend can be initialized on this machine (driver/device present).</summary>
         static abstract bool IsAvailable { get; }
 
+        string Name { get; }
         string DeviceName { get; }
 
         /// <summary>Preferred local work size for 1D kernels on this device.</summary>
